@@ -149,10 +149,12 @@ func parseBFRange(c *CMap, toks []cmapTok) {
 			if len(dst) > 2 {
 				prefix = dst[:len(dst)-2]
 			}
-			for k := loCID; k <= hiCID; k++ {
-				offset := uint16(uint32(base) + uint32(k-loCID))
+			// Count in uint32: a range ending at 0xFFFF would wrap a uint16
+			// counter back to 0 and never end (vectorless-engine#105).
+			for k := uint32(loCID); k <= uint32(hiCID); k++ {
+				offset := uint16(uint32(base) + (k - uint32(loCID)))
 				combined := append(append([]byte{}, prefix...), byte(offset>>8), byte(offset&0xff))
-				c.cid2unicode[k] = hexBytesToUTF16BE(combined)
+				c.cid2unicode[uint16(k)] = hexBytesToUTF16BE(combined)
 			}
 			i += 3
 			continue
@@ -168,10 +170,10 @@ func parseBFRange(c *CMap, toks []cmapTok) {
 				j++
 			}
 			for k, b := range elems {
-				cid := loCID + uint16(k)
-				if cid > hiCID {
+				if uint32(loCID)+uint32(k) > uint32(hiCID) {
 					break
 				}
+				cid := loCID + uint16(k)
 				c.cid2unicode[cid] = hexBytesToUTF16BE(b)
 			}
 			if j < len(toks) {

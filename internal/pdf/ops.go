@@ -3,6 +3,8 @@
 
 package pdf
 
+import "sync"
+
 // This file defines the operator dispatch surface for the PDF content
 // stream interpreter. Each PDF content operator (Tj, TJ, cm, q, re, …)
 // has a handler function defined in content.go; this file owns the
@@ -35,14 +37,16 @@ type opHandler func(it *Interpreter, args []Operand) error
 // because their operand grammar is irregular.
 //
 // Built lazily by getOperatorTable() to break the initialisation cycle
-// (opDo → Run → operatorTable).
-var operatorTable map[string]opHandler
+// (opDo → Run → operatorTable), exactly once: documents are parsed
+// concurrently, and an unguarded first build was a data race that made
+// callers serialise every parse behind one lock (vectorless-engine#105).
+var (
+	operatorTable     map[string]opHandler
+	operatorTableOnce sync.Once
+)
 
 func getOperatorTable() map[string]opHandler {
-	if operatorTable != nil {
-		return operatorTable
-	}
-	operatorTable = buildOperatorTable()
+	operatorTableOnce.Do(func() { operatorTable = buildOperatorTable() })
 	return operatorTable
 }
 
