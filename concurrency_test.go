@@ -1,14 +1,14 @@
-package pdfgrab_test
+package pdftable_test
 
 import (
-	"github.com/hallelx2/pdfgrab"
+	"github.com/hallelx2/pdftable"
 	"os"
 	"sync"
 	"testing"
 )
 
 // Documents are parsed concurrently by callers (an ingest worker pool), so
-// opening and extracting words from many documents at once must be safe
+// opening, extracting words from and finding tables in many documents at once must be safe
 // without a lock on the caller's side. Run under -race.
 func TestConcurrentWordsAcrossDocuments(t *testing.T) {
 	files := []string{"testdata/simple1.pdf", "testdata/vectorless-techdocs.pdf", "testdata/vectorless-whitepaper.pdf", "testdata/table-2x3-ruled.pdf"}
@@ -25,7 +25,7 @@ func TestConcurrentWordsAcrossDocuments(t *testing.T) {
 		wg.Add(1)
 		go func(b []byte) {
 			defer wg.Done()
-			doc, err := pdfgrab.OpenBytes(b)
+			doc, err := pdftable.OpenBytes(b)
 			if err != nil {
 				t.Error(err)
 				return
@@ -35,7 +35,10 @@ func TestConcurrentWordsAcrossDocuments(t *testing.T) {
 				if err != nil {
 					continue
 				}
-				if _, err := p.Words(pdfgrab.WordOpts{XTolerance: 3, YTolerance: 3}); err != nil {
+				if _, err := p.Words(pdftable.WordOpts{XTolerance: 3, YTolerance: 3}); err != nil {
+					t.Error(err)
+				}
+				if _, err := p.ExtractTables(pdftable.DefaultTableSettings()); err != nil {
 					t.Error(err)
 				}
 			}
