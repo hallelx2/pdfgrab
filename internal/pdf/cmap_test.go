@@ -5,6 +5,7 @@ package pdf
 
 import (
 	"testing"
+	"time"
 )
 
 // TestToUnicodeBfchar parses a minimal ToUnicode CMap with three
@@ -126,5 +127,42 @@ func TestHexBytesToUTF16BE(t *testing.T) {
 		if got != tc.want {
 			t.Errorf("hexBytesToUTF16BE(%v) = %q, want %q", tc.in, got, tc.want)
 		}
+	}
+}
+
+// A bfrange may run to the top of the two-byte code space. The loop over
+// it must end there, not wrap round to 0 and run forever: a real PDF with
+// <FF00> <FFFF> in its ToUnicode map hung a parse (vectorless-engine#105).
+func TestCMapBFRangeEndingAtFFFFTerminates(t *testing.T) {
+	src := []byte(`/CIDInit /ProcSet findresource begin
+begincmap
+1 begincodespacerange
+<0000> <FFFF>
+endcodespacerange
+1 beginbfrange
+<FFFE> <FFFF> <0041>
+endbfrange
+endcmap`)
+	done := make(chan *CMap, 1)
+	go func() {
+		c, err := ParseCMap(src)
+		if err != nil {
+			t.Error(err)
+		}
+		done <- c
+	}()
+	select {
+	case c := <-done:
+		if c == nil {
+			t.Fatal("no cmap")
+		}
+		if got, _ := c.Lookup(0xFFFE); got != "A" {
+			t.Errorf("FFFE -> %q, want A", got)
+		}
+		if got, _ := c.Lookup(0xFFFF); got != "B" {
+			t.Errorf("FFFF -> %q, want B", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("ParseCMap did not return: the bfrange loop wrapped past 0xFFFF")
 	}
 }
