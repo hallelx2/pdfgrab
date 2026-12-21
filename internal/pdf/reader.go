@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"sync"
 
 	"github.com/pdfcpu/pdfcpu/pkg/api"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
@@ -34,7 +35,7 @@ type Reader struct {
 // surface ErrEncrypted to the caller — full crypto support is a later
 // phase.
 func NewReader(data []byte) (*Reader, error) {
-	conf := model.NewDefaultConfiguration()
+	conf := newConfiguration()
 	conf.ValidationMode = model.ValidationRelaxed
 	ctx, err := api.ReadContext(bytes.NewReader(data), conf)
 	if err != nil {
@@ -497,4 +498,19 @@ func asNumber(o types.Object) (float64, bool) {
 		return v.Value(), true
 	}
 	return 0, false
+}
+
+// pdfcpu's first NewDefaultConfiguration loads its configuration into
+// package-level variables without synchronisation, so two documents opened
+// at once race on it (vectorless-engine#105). Load it once; every reader
+// gets its own copy, as NewDefaultConfiguration itself returns once loaded.
+var (
+	defaultConfOnce sync.Once
+	defaultConf     *model.Configuration
+)
+
+func newConfiguration() *model.Configuration {
+	defaultConfOnce.Do(func() { defaultConf = model.NewDefaultConfiguration() })
+	c := *defaultConf
+	return &c
 }
